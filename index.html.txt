@@ -1,0 +1,189 @@
+<!doctype html>
+<html lang="pl">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width,initial-scale=1" />
+  <title>CS:GO Case Simulator (symulator skinów)</title>
+  <style>
+    :root{--bg:#0f1724;--card:#0b1220;--muted:#9aa6bf}
+    body{font-family:Inter,Segoe UI,Helvetica,Arial,sans-serif;background:linear-gradient(180deg,#071029 0%, #081426 100%);color:#e6eef8;margin:0;padding:24px}
+    .container{max-width:940px;margin:0 auto}
+    header{display:flex;align-items:center;gap:16px}
+    h1{margin:0;font-size:20px}
+    .controls{display:flex;gap:12px;margin-top:18px;align-items:center}
+    select,button{padding:8px 12px;border-radius:8px;border:0;background:#113149;color:white;cursor:pointer}
+    button.secondary{background:#1b2330}
+    .panel{background:var(--card);padding:14px;border-radius:12px;margin-top:18px}
+    .results{display:flex;gap:12px;flex-wrap:wrap;margin-top:12px}
+    .item{background:rgba(255,255,255,0.03);padding:10px;border-radius:10px;min-width:220px}
+    .rarity{display:inline-block;padding:4px 8px;border-radius:999px;font-size:12px}
+    .rarity.Common{background:#4b5563;color:#e6eef8}
+    .rarity.Uncommon{background:#0ea5a4;color:#042024}
+    .rarity.Rare{background:#7c3aed;color:white}
+    .rarity.Epic{background:#ef4444;color:white}
+    .rarity.Legendary{background:gold;color:#081426}
+    .log{max-height:220px;overflow:auto;margin-top:12px;padding:8px;background:#03111a;border-radius:8px;font-size:13px;color:var(--muted)}
+    .inventory{margin-top:14px}
+    .grid{display:grid;grid-template-columns:repeat(auto-fit,minmax(200px,1fr));gap:12px}
+    .big-open{font-size:18px;padding:12px 18px}
+    footer{margin-top:18px;color:var(--muted);font-size:13px}
+  </style>
+</head>
+<body>
+  <div class="container">
+    <header>
+      <h1>CS:GO Case Simulator — prawdziwe nazwy skinów (bez wartości)</h1>
+    </header>
+
+    <div class="controls panel">
+      <div style="display:flex;flex-direction:column;gap:8px;max-width:420px">
+        <label style="font-size:13px;color:var(--muted)">Wybierz skrzynkę:</label>
+        <select id="caseSelect"></select>
+        <div style="display:flex;gap:8px">
+          <button id="open1" class="big-open">Otwórz 1</button>
+          <button id="open10" class="big-open secondary">Otwórz 10</button>
+          <button id="clearInv" class="big-open">Wyczyść inwentarz</button>
+        </div>
+      </div>
+      <div style="flex:1;margin-left:18px">
+        <div style="display:flex;justify-content:space-between;gap:12px">
+          <div>
+            <div style="font-size:13px;color:var(--muted)">Ostatnie otwarcia:</div>
+            <div id="lastResult" style="font-size:15px;margin-top:8px">—</div>
+          </div>
+          <div style="text-align:right">
+            <div style="font-size:13px;color:var(--muted)">Łącznie w inwentarzu:</div>
+            <div id="invCount" style="font-size:20px;margin-top:8px">0</div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <div class="panel">
+      <div style="display:flex;justify-content:space-between;align-items:center">
+        <strong>Pula skórek</strong>
+        <div style="font-size:13px;color:var(--muted)">Rzadkości: Common / Uncommon / Rare / Epic / Legendary</div>
+      </div>
+      <div id="pool" class="results"></div>
+      <div class="log" id="log">
+        Symulator nie ma żadnej wartości realnej — to tylko zabawa z losowaniem skinów.
+      </div>
+    </div>
+
+    <div class="panel inventory">
+      <strong>Inwentarz</strong>
+      <div id="inventoryGrid" class="grid" style="margin-top:10px"></div>
+    </div>
+
+    <footer>
+      Nazwy skórek są realne, ale symulator nie jest podłączony do Steama.
+    </footer>
+  </div>
+
+  <script>
+    const cases = {
+      "Przykładowa Skrzynka A": [
+        {name: "AK-47 | Redline", weapon: "AK-47", rarity: "Rare"},
+        {name: "AWP | Asiimov", weapon: "AWP", rarity: "Epic"},
+        {name: "M4A4 | Howl", weapon: "M4A4", rarity: "Legendary"},
+        {name: "Glock-18 | Fade", weapon: "Glock-18", rarity: "Uncommon"},
+        {name: "P90 | Emerald Dragon", weapon: "P90", rarity: "Common"},
+        {name: "Desert Eagle | Blaze", weapon: "Desert Eagle", rarity: "Rare"},
+        {name: "USP-S | Kill Confirmed", weapon: "USP-S", rarity: "Epic"},
+        {name: "AWP | Dragon Lore", weapon: "AWP", rarity: "Legendary"},
+        {name: "M4A1-S | Decimator", weapon: "M4A1-S", rarity: "Rare"},
+        {name: "P250 | Steel Disruption", weapon: "P250", rarity: "Common"}
+      ]
+    };
+
+    const defaultRarityWeights = {
+      Common: 0.80,
+      Uncommon: 0.15,
+      Rare: 0.035,
+      Epic: 0.013,
+      Legendary: 0.002
+    };
+
+    function weightedChoice(items, weightFn) {
+      let total = 0;
+      const acc = [];
+      for(const it of items){
+        const w = weightFn(it);
+        total += w;
+        acc.push([it,total]);
+      }
+      const r = Math.random()*total;
+      for(const [it,t] of acc) if(r<=t) return it;
+      return acc[acc.length-1][0];
+    }
+
+    const caseSelect = document.getElementById("caseSelect");
+    const poolDiv = document.getElementById("pool");
+    const lastResult = document.getElementById("lastResult");
+    const invCount = document.getElementById("invCount");
+    const log = document.getElementById("log");
+    const inventoryGrid = document.getElementById("inventoryGrid");
+
+    for(const key of Object.keys(cases)){
+      const o=document.createElement("option");
+      o.value=o.textContent=key;
+      caseSelect.appendChild(o);
+    }
+
+    function renderPool(){
+      poolDiv.innerHTML="";
+      for(const s of cases[caseSelect.value]){
+        const d=document.createElement("div");
+        d.className="item";
+        d.innerHTML = `
+          <strong>${s.name}</strong><br>
+          <span style="font-size:12px;color:var(--muted)">${s.weapon}</span>
+          <div class="rarity ${s.rarity}" style="margin-top:6px">${s.rarity}</div>
+        `;
+        poolDiv.appendChild(d);
+      }
+    }
+    renderPool();
+    caseSelect.addEventListener("change",renderPool);
+
+    function loadInv(){ return JSON.parse(localStorage.getItem("csinv")||"[]"); }
+    function saveInv(x){ localStorage.setItem("csinv",JSON.stringify(x)); }
+
+    function renderInv(){
+      const inv=loadInv();
+      inventoryGrid.innerHTML="";
+      invCount.textContent=inv.length;
+      inv.forEach(it=>{
+        const d=document.createElement("div");
+        d.className="item";
+        d.innerHTML=`
+          <strong>${it.name}</strong><br>
+          <span style="font-size:12px;color:var(--muted)">${it.weapon}</span>
+          <div class="rarity ${it.rarity}" style="margin-top:6px">${it.rarity}</div>
+        `;
+        inventoryGrid.appendChild(d);
+      });
+    }
+    renderInv();
+
+    function openOnce(){
+      const rarity = weightedChoice(Object.keys(defaultRarityWeights), r=>defaultRarityWeights[r]);
+      const pool = cases[caseSelect.value].filter(s=>s.rarity===rarity);
+      const picked = pool[Math.floor(Math.random()*pool.length)];
+      const inv = loadInv();
+      inv.unshift(picked);
+      saveInv(inv);
+      renderInv();
+      lastResult.textContent = `${picked.name} — ${picked.rarity}`;
+      log.innerHTML = `[${new Date().toLocaleTimeString()}] ${picked.name} (${picked.rarity})<br>` + log.innerHTML;
+    }
+
+    document.getElementById("open1").addEventListener("click",openOnce);
+    document.getElementById("open10").addEventListener("click",()=>{for(let i=0;i<10;i++)openOnce();});
+    document.getElementById("clearInv").addEventListener("click",()=>{
+      localStorage.removeItem("csinv");
+      renderInv();
+    });
+  </script>
+</body>
+</html>
